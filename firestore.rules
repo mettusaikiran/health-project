@@ -1,0 +1,426 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId}
+    // Fields:
+    //   - uid: string (required, immutable)
+    //   - email: string (required, immutable)
+    //   - displayName: string (optional)
+    //   - role: string (required, enum: ['patient', 'doctor', 'asha', 'admin'])
+    //   - phoneNumber: string (optional, max 20 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - lastRoleSelectionAt: timestamp (optional)
+    //
+    // Collection: patients
+    // Document ID: {patientId}
+    // Fields:
+    //   - name: string (required, max 100 chars)
+    //   - age: number (required, positive)
+    //   - village: string (required, max 100 chars)
+    //   - phoneNumber: string (required, max 20 chars)
+    //   - contactNumber: string (optional, max 20 chars)
+    //   - registeredBy: string (required, immutable, matches auth.uid)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: doctors
+    // Document ID: {doctorId}
+    // Fields:
+    //   - name: string (required, max 100 chars)
+    //   - specialization: string (required, max 100 chars)
+    //   - contactInfo: string (required, max 200 chars)
+    //   - registeredBy: string (required, immutable, matches auth.uid)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: alerts
+    // Document ID: {alertId}
+    // Fields:
+    //   - patientId: string (required, immutable)
+    //   - patientName: string (required, immutable)
+    //   - status: string (required, enum: ['pending', 'acknowledged', 'resolved'])
+    //   - createdAt: timestamp (required, immutable)
+    //   - location: map (optional)
+    //   - message: string (optional)
+    //   - acknowledgedBy: string (optional)
+    //   - acknowledgedByName: string (optional)
+    //   - acknowledgedAt: timestamp (optional)
+    //
+    // Collection: slots
+    // Document ID: {slotId}
+    // Fields:
+    //   - doctorId: string (required, immutable)
+    //   - doctorName: string (required)
+    //   - startTime: timestamp (required)
+    //   - endTime: timestamp (required)
+    //   - status: string (required, enum: ['available', 'booked'])
+    //
+    // Collection: appointments
+    // Document ID: {appointmentId}
+    // Fields:
+    //   - patientId: string (required, immutable)
+    //   - patientName: string (required)
+    //   - doctorId: string (required, immutable)
+    //   - doctorName: string (required)
+    //   - slotId: string (required, immutable)
+    //   - startTime: timestamp (required, immutable)
+    //   - endTime: timestamp (required, immutable)
+    //   - status: string (required, enum: ['scheduled', 'completed', 'cancelled'])
+    //   - notes: string (optional)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: calls
+    // Document ID: {callId}
+    // Fields:
+    //   - callerId: string (required, immutable)
+    //   - callerName: string (required)
+    //   - receiverId: string (required, immutable)
+    //   - peerId: string (required)
+    //   - status: string (required, enum: ['ringing', 'active', 'ended'])
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: appointments/{appointmentId}/messages
+    // Document ID: {messageId}
+    // Fields:
+    //   - senderId: string (required, immutable)
+    //   - senderName: string (required)
+    //   - text: string (required, max 1000 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: medicines
+    // Document ID: {medicineId}
+    // Fields:
+    //   - name: string (required)
+    //   - description: string (optional)
+    //   - category: string (required)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: pharmacy_stock
+    // Document ID: {stockId}
+    // Fields:
+    //   - pharmacyName: string (required)
+    //   - medicineId: string (required)
+    //   - medicineName: string (required)
+    //   - stockCount: number (required)
+    //   - location: string (required)
+    //   - lastUpdated: timestamp (required)
+    //   - updatedBy: string (required)
+    //
+    // Collection: health_records
+    // Document ID: {recordId}
+    // Fields:
+    //   - patientName: string (required)
+    //   - diagnosis: string (required)
+    //   - notes: string (optional)
+    //   - userId: string (required)
+    //   - timestamp: timestamp (required)
+    //   - syncedAt: timestamp (required)
+    //
+    // Collection: medicine_requests
+    // Document ID: {requestId}
+    // Fields:
+    //   - medicineName: string (required)
+    //   - patientId: string (required)
+    //   - patientName: string (required)
+    //   - status: string (required, enum: ['pending', 'fulfilled'])
+    //   - createdAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAppOwner() {
+      return isAuthenticated() && 
+             'email' in request.auth.token &&
+             request.auth.token.email.toLower() == "saikiranmettu04@gmail.com" &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isAppOwner() || (
+        isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isAsha() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'asha';
+    }
+
+    function isDoctor() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor';
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['uid', 'role']) &&
+             data.uid == request.auth.uid &&
+             (data.role in ['patient', 'doctor', 'asha', 'admin']) &&
+             (!('email' in data) || data.email == null || data.email == request.auth.token.email) &&
+             (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 20)) &&
+             (!('displayName' in data) || data.displayName == null || data.displayName is string) &&
+             (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt == request.time) &&
+             (!('lastRoleSelectionAt' in data) || data.lastRoleSelectionAt is timestamp || data.lastRoleSelectionAt == request.time);
+    }
+
+    function isValidPatient(data) {
+      return hasRequiredFields(['name', 'age', 'village', 'phoneNumber', 'registeredBy', 'createdAt']) &&
+             hasOnlyAllowedFields(['name', 'age', 'village', 'phoneNumber', 'contactNumber', 'registeredBy', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.age is number && data.age > 0 && data.age < 150 &&
+             data.village is string && data.village.size() > 0 && data.village.size() <= 100 &&
+             data.phoneNumber is string && data.phoneNumber.size() > 0 && data.phoneNumber.size() <= 20 &&
+             (!('contactNumber' in data) || (data.contactNumber is string && data.contactNumber.size() <= 20)) &&
+             data.registeredBy == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidDoctor(data) {
+      return hasRequiredFields(['name', 'specialization', 'contactInfo', 'registeredBy', 'createdAt']) &&
+             hasOnlyAllowedFields(['name', 'specialization', 'contactInfo', 'registeredBy', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.specialization is string && data.specialization.size() > 0 && data.specialization.size() <= 100 &&
+             data.contactInfo is string && data.contactInfo.size() > 0 && data.contactInfo.size() <= 200 &&
+             data.registeredBy == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidAlert(data) {
+      return hasRequiredFields(['patientId', 'patientName', 'status', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             data.status == 'pending' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidAlertUpdate(data) {
+      return hasRequiredFields(['patientId', 'patientName', 'status', 'createdAt']) &&
+             data.patientId == resource.data.patientId &&
+             data.patientName == resource.data.patientName &&
+             data.createdAt == resource.data.createdAt &&
+             data.status in ['pending', 'acknowledged', 'resolved'] &&
+             // If status is being changed to acknowledged, verify acknowledgedBy and acknowledgedAt
+             (request.resource.data.status != 'acknowledged' || 
+              (request.resource.data.acknowledgedBy == request.auth.uid && 
+               request.resource.data.acknowledgedByName is string &&
+               request.resource.data.acknowledgedAt == request.time)) &&
+             // If status was already acknowledged, ensure acknowledgedBy/At are not changed
+             (resource.data.status != 'acknowledged' || 
+              (request.resource.data.acknowledgedBy == resource.data.acknowledgedBy && 
+               request.resource.data.acknowledgedByName == resource.data.acknowledgedByName &&
+               request.resource.data.acknowledgedAt == resource.data.acknowledgedAt));
+    }
+
+    function isValidSlot(data) {
+      return hasRequiredFields(['doctorId', 'doctorName', 'startTime', 'endTime', 'status']) &&
+             data.doctorId == request.auth.uid &&
+             data.status in ['available', 'booked'] &&
+             data.startTime is timestamp &&
+             data.endTime is timestamp &&
+             data.endTime > data.startTime;
+    }
+
+    function isValidAppointment(data) {
+      return hasRequiredFields(['patientId', 'patientName', 'doctorId', 'doctorName', 'slotId', 'startTime', 'endTime', 'status', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             data.status == 'scheduled' &&
+             data.createdAt == request.time &&
+             data.startTime is timestamp &&
+             data.endTime is timestamp &&
+             data.endTime > data.startTime;
+    }
+
+    function isValidAppointmentUpdate(data) {
+      return hasRequiredFields(['patientId', 'patientName', 'doctorId', 'doctorName', 'slotId', 'startTime', 'endTime', 'status', 'createdAt']) &&
+             data.patientId == resource.data.patientId &&
+             data.doctorId == resource.data.doctorId &&
+             data.slotId == resource.data.slotId &&
+             data.startTime == resource.data.startTime &&
+             data.endTime == resource.data.endTime &&
+             data.createdAt == resource.data.createdAt &&
+             data.status in ['scheduled', 'completed', 'cancelled'];
+    }
+
+    function isValidCall(data) {
+      return hasRequiredFields(['callerId', 'callerName', 'receiverId', 'peerId', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(['callerId', 'callerName', 'receiverId', 'peerId', 'receiverPeerId', 'status', 'createdAt']) &&
+             data.callerId == request.auth.uid &&
+             data.status == 'ringing' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidCallUpdate(data) {
+      return hasRequiredFields(['callerId', 'callerName', 'receiverId', 'peerId', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(['callerId', 'callerName', 'receiverId', 'peerId', 'receiverPeerId', 'status', 'createdAt']) &&
+             data.callerId == resource.data.callerId &&
+             data.receiverId == resource.data.receiverId &&
+             data.createdAt == resource.data.createdAt &&
+             data.status in ['ringing', 'active', 'ended'] &&
+             // Ensure peerId is not changed if it was set
+             (resource.data.peerId == 'waiting' || data.peerId == resource.data.peerId);
+    }
+
+    function isValidChatMessage(data) {
+      return hasRequiredFields(['senderId', 'senderName', 'text', 'createdAt']) &&
+             data.senderId == request.auth.uid &&
+             data.text is string && data.text.size() > 0 && data.text.size() < 1000 &&
+             data.createdAt == request.time;
+    }
+
+    function isValidPharmacyStock(data) {
+      return hasRequiredFields(['pharmacyName', 'medicineId', 'medicineName', 'stockCount', 'location', 'lastUpdated', 'updatedBy']) &&
+             data.stockCount is number && data.stockCount >= 0 &&
+             data.updatedBy == request.auth.uid &&
+             data.lastUpdated == request.time;
+    }
+
+    function isValidPharmacyStockUpdate(data) {
+      return hasRequiredFields(['pharmacyName', 'medicineId', 'medicineName', 'stockCount', 'location', 'lastUpdated', 'updatedBy']) &&
+             data.pharmacyName == resource.data.pharmacyName &&
+             data.medicineId == resource.data.medicineId &&
+             data.medicineName == resource.data.medicineName &&
+             data.location == resource.data.location &&
+             data.stockCount is number && data.stockCount >= 0 &&
+             data.updatedBy == request.auth.uid &&
+             data.lastUpdated == request.time;
+    }
+
+    function isValidHealthRecord(data) {
+      return hasRequiredFields(['patientName', 'diagnosis', 'userId', 'timestamp', 'syncedAt']) &&
+             data.userId == request.auth.uid &&
+             data.syncedAt == request.time;
+    }
+
+    function isValidMedicineRequest(data) {
+      return hasRequiredFields(['medicineName', 'patientId', 'patientName', 'status', 'createdAt']) &&
+             data.patientId == request.auth.uid &&
+             data.status == 'pending' &&
+             data.createdAt == request.time;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role != 'admin' || isAppOwner());
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role == resource.data.role || request.resource.data.role != 'admin' || isAdmin());
+    }
+
+    match /patients/{patientId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidPatient(request.resource.data);
+      allow update: if isAuthenticated() && isValidPatient(request.resource.data) && request.resource.data.registeredBy == resource.data.registeredBy;
+      allow delete: if isAdmin();
+    }
+
+    match /doctors/{doctorId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidDoctor(request.resource.data);
+      allow update: if isAuthenticated() && isValidDoctor(request.resource.data) && request.resource.data.registeredBy == resource.data.registeredBy;
+      allow delete: if isAdmin();
+    }
+
+    match /alerts/{alertId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidAlert(request.resource.data);
+      allow update: if isAuthenticated() && (isDoctor() || isAsha() || isAdmin()) && isValidAlertUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /slots/{slotId} {
+      allow read: if isAuthenticated();
+      allow create: if isDoctor() && isValidSlot(request.resource.data);
+      allow update: if (isDoctor() && resource.data.doctorId == request.auth.uid) || 
+                      (isAuthenticated() && request.resource.data.status == 'booked' && resource.data.status == 'available') ||
+                      isAdmin();
+      allow delete: if isDoctor() && resource.data.doctorId == request.auth.uid || isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow read: if isAuthenticated() && (isAdmin() || isDoctor() || isAsha() || resource.data.patientId == request.auth.uid || resource.data.doctorId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidAppointment(request.resource.data);
+      allow update: if isAuthenticated() && (isAdmin() || isDoctor() || isAsha() || resource.data.patientId == request.auth.uid || resource.data.doctorId == request.auth.uid) && isValidAppointmentUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /calls/{callId} {
+      allow read: if isAuthenticated() && (isAdmin() || resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidCall(request.resource.data);
+      allow update: if isAuthenticated() && (isAdmin() || resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid) && isValidCallUpdate(request.resource.data);
+      allow delete: if isAdmin() || (isAuthenticated() && (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid));
+    }
+
+    match /appointments/{appointmentId}/messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid ||
+        get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
+      );
+      allow create: if isAuthenticated() && (
+        get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid ||
+        get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
+      ) && isValidChatMessage(request.resource.data);
+    }
+
+    match /medicines/{medicineId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /pharmacy_stock/{stockId} {
+      allow read: if isAuthenticated();
+      allow create: if (isAdmin() || isAsha()) && isValidPharmacyStock(request.resource.data);
+      allow update: if (isAdmin() || isAsha()) && isValidPharmacyStockUpdate(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /health_records/{recordId} {
+      allow read: if isAuthenticated() && (isAdmin() || isDoctor() || isAsha() || resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidHealthRecord(request.resource.data);
+      allow update: if isAdmin() || isDoctor() || isAsha();
+      allow delete: if isAdmin();
+    }
+
+    match /medicine_requests/{requestId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidMedicineRequest(request.resource.data);
+      allow update: if (isAdmin() || isAsha());
+      allow delete: if isAdmin();
+    }
+  }
+}

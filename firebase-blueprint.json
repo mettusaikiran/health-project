@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role-based access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique identifier for the user" },
+        "email": { "type": "string", "format": "email", "description": "User's email address" },
+        "displayName": { "type": "string", "description": "User's display name" },
+        "role": { "type": "string", "enum": ["patient", "doctor", "asha", "admin"], "description": "User's role in the system" },
+        "phoneNumber": { "type": "string", "description": "Phone number for SMS alerts" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the user was created" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Patient registration details",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Patient's full name" },
+        "age": { "type": "integer", "description": "Patient's age" },
+        "village": { "type": "string", "description": "Patient's village" },
+        "phoneNumber": { "type": "string", "description": "Patient's primary phone number" },
+        "contactNumber": { "type": "string", "description": "Additional contact number" },
+        "registeredBy": { "type": "string", "description": "UID of the user who registered the patient" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Registration timestamp" }
+      },
+      "required": ["name", "age", "village", "phoneNumber", "registeredBy"]
+    },
+    "Doctor": {
+      "title": "Doctor",
+      "description": "Doctor registration details",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Doctor's full name" },
+        "specialization": { "type": "string", "description": "Doctor's field of expertise" },
+        "contactInfo": { "type": "string", "description": "Doctor's contact details" },
+        "registeredBy": { "type": "string", "description": "UID of the user who registered the doctor" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Registration timestamp" }
+      },
+      "required": ["name", "specialization", "contactInfo", "registeredBy"]
+    },
+    "EmergencyAlert": {
+      "title": "EmergencyAlert",
+      "description": "Urgent SOS notification from a patient",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "description": "UID of the patient" },
+        "patientName": { "type": "string", "description": "Name of the patient" },
+        "location": { 
+          "type": "object", 
+          "properties": {
+            "latitude": { "type": "number" },
+            "longitude": { "type": "number" }
+          }
+        },
+        "status": { "type": "string", "enum": ["pending", "acknowledged", "resolved"], "description": "Current status of the alert" },
+        "message": { "type": "string", "description": "Optional message from patient" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "acknowledgedBy": { "type": "string", "description": "UID of the responder" },
+        "acknowledgedByName": { "type": "string", "description": "Name of the responder" },
+        "acknowledgedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "patientName", "status", "createdAt"]
+    },
+    "Slot": {
+      "title": "Slot",
+      "description": "A time slot a doctor is available for appointments",
+      "type": "object",
+      "properties": {
+        "doctorId": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["available", "booked"] }
+      },
+      "required": ["doctorId", "doctorName", "startTime", "endTime", "status"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "A booked appointment between a patient and a doctor",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "slotId": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "patientName", "doctorId", "doctorName", "slotId", "startTime", "endTime", "status", "createdAt"]
+    },
+    "Call": {
+      "title": "Call",
+      "description": "A video call session between a patient and a doctor",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "peerId": { "type": "string", "description": "PeerJS ID of the caller" },
+        "receiverPeerId": { "type": "string", "description": "PeerJS ID of the receiver" },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerId", "callerName", "receiverId", "peerId", "status", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A message sent in an appointment chat",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Medicine details",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category"]
+    },
+    "PharmacyStock": {
+      "title": "PharmacyStock",
+      "description": "Stock of a medicine at a pharmacy",
+      "type": "object",
+      "properties": {
+        "pharmacyName": { "type": "string" },
+        "medicineId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "stockCount": { "type": "integer" },
+        "location": { "type": "string" },
+        "lastUpdated": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["pharmacyName", "medicineId", "medicineName", "stockCount", "location", "lastUpdated", "updatedBy"]
+    },
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "Patient health record (synced from offline)",
+      "type": "object",
+      "properties": {
+        "patientName": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "notes": { "type": "string" },
+        "userId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientName", "diagnosis", "userId", "timestamp", "syncedAt"]
+    },
+    "MedicineRequest": {
+      "title": "MedicineRequest",
+      "description": "A request for a medicine that is out of stock",
+      "type": "object",
+      "properties": {
+        "medicineName": { "type": "string" },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "fulfilled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["medicineName", "patientId", "patientName", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile documents"
+    },
+    "/patients/{patientId}": {
+      "schema": "Patient",
+      "description": "Patient records"
+    },
+    "/doctors/{doctorId}": {
+      "schema": "Doctor",
+      "description": "Doctor records"
+    },
+    "/alerts/{alertId}": {
+      "schema": "EmergencyAlert",
+      "description": "Emergency SOS alerts"
+    },
+    "/slots/{slotId}": {
+      "schema": "Slot",
+      "description": "Doctor availability slots"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": "Appointment",
+      "description": "Booked appointments"
+    },
+    "/calls/{callId}": {
+      "schema": "Call",
+      "description": "Video call signaling"
+    },
+    "/appointments/{appointmentId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Messages for a specific appointment chat"
+    },
+    "/medicines/{medicineId}": {
+      "schema": "Medicine",
+      "description": "Medicine catalog"
+    },
+    "/pharmacy_stock/{stockId}": {
+      "schema": "PharmacyStock",
+      "description": "Real-time pharmacy stock levels"
+    },
+    "/health_records/{recordId}": {
+      "schema": "HealthRecord",
+      "description": "Synced health records"
+    },
+    "/medicine_requests/{requestId}": {
+      "schema": "MedicineRequest",
+      "description": "Patient requests for medicines"
+    }
+  }
+}

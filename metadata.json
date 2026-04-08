@@ -1,0 +1,9 @@
+{
+  "name": "Healthportal",
+  "description": "A rural telemedicine and emergency alert system for Patients, ASHA workers, and Doctors.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}
